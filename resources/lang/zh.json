@@ -228,6 +228,8 @@
     "UseWinPerCountersTip": "⚠️如数据不准可关闭系统计数器，关闭后，CPU使用率、CPU频率、内存占用、磁盘读取将直读硬件传感器",
     "Refresh": "刷新频率",
     "IgnoreSMBTraffic": "不统计局域网SMB流量",
+    "CpuUsageMode": "CPU使用率",
+    "CpuUsageModeTip": "⚠️自动模式：混合架构使用 Processor Time，传统架构使用 Processor Utility",
     "MemoryDisplayMode": "内存/显存显示",
     
     "__Comment_Page6__": "--- 6. 插件管理 (PluginPage) ---",

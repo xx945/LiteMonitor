@@ -117,6 +117,9 @@ namespace LiteMonitor
 
         // ★★★ [新增] 忽略 SMB (局域网文件传输) 流量 ★★★
         public bool IgnoreSmbTraffic { get; set; } = true;
+
+        // CPU 使用率统计方式：0=自动(混合架构用 Time)，1=Processor Time，2=Processor Utility
+        public int CpuUsageMode { get; set; } = 0;
         
         // ====== 记录与报警 ======
         public float RecordedMaxCpuPower { get; set; } = 65.0f;

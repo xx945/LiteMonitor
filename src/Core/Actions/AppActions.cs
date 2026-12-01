@@ -38,6 +38,10 @@ namespace LiteMonitor.src.Core.Actions
             
             // 4. 子模块特定设置
             ApplyMonitorLayout(ui, mainForm); // 监控项、硬件源变更
+
+            // 4.1 CPU 使用率统计方式（热切换性能计数器）
+            HardwareMonitor.Instance?.ApplyCpuUsageMode();
+
             ApplyTaskbarStyle(cfg, ui);       // 任务栏样式
 
             // ★★★ 5. [新增] 应用网页服务设置 (重启服务以应用端口变更) ★★★

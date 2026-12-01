@@ -228,6 +228,8 @@
     "UseWinPerCountersTip": "⚠️Disable if inaccurate. CPU/GPU/MEM/DISK read from sensors.",
     "Refresh": "Rate",
     "IgnoreSMBTraffic": "Ignore SMB Traffic",
+    "CpuUsageMode": "CPU Usage",
+    "CpuUsageModeTip": "⚠️Auto: Processor Time on hybrid CPUs, Processor Utility otherwise.",
     "MemoryDisplayMode": "RAM Display",
 
     "__Comment_Page6__": "--- 6. Plugins (PluginPage) ---",

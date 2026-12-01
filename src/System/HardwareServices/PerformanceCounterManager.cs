@@ -12,6 +12,11 @@ namespace LiteMonitor.src.SystemServices
     /// </summary>
     public class PerformanceCounterManager : IDisposable
     {
+        // --- CPU 使用率统计方式 ---
+        public const int CpuLoadModeAuto = 0;
+        public const int CpuLoadModeTime = 1;
+        public const int CpuLoadModeUtility = 2;
+
         // --- 核心计数器实例 ---
         private PerformanceCounter? _cpuLoadCounter;      // CPU 总使用率 (含内核时间)
         private PerformanceCounter? _cpuActualFreqCounter; // CPU 实际频率 (MHz)
@@ -36,6 +41,10 @@ namespace LiteMonitor.src.SystemServices
         // --- 静态基准数据 (启动时获取一次即可) ---
         private float _cpuBaseFreq = 0;   // CPU 基准频率 (MHz)
         private float _totalMemoryMB = 0; // 物理内存总量 (MB)
+        private bool _isHybridCpu = false; // 是否为混合架构 CPU (P/E 核)
+        private volatile int _cpuLoadMode = CpuLoadModeAuto; // 期望的 CPU 使用率统计方式
+        private int _activeCpuLoadMode = CpuLoadModeAuto;    // 当前 CPU 计数器实际采用的方式
+        private readonly object _cpuLoadLock = new();        // 保护 CPU 计数器的替换与读取
 
         /// <summary>
         /// 标记计数器是否已完成初始化和预热。
@@ -51,8 +60,10 @@ namespace LiteMonitor.src.SystemServices
         /// 异步初始化所有计数器。
         /// <para>建议在程序启动时调用，运行在后台线程，避免阻塞 UI。</para>
         /// </summary>
-        public void InitializeAsync()
+        public void InitializeAsync(int cpuLoadMode)
         {
+            _cpuLoadMode = NormalizeCpuLoadMode(cpuLoadMode);
+
             Task.Run(() =>
             {
                 try
@@ -60,19 +71,17 @@ namespace LiteMonitor.src.SystemServices
                     // 1. 获取静态硬件信息 (总内存、基准频率)
                     InitStaticHardwareInfo();
 
+                    // 1.1 检测是否为混合架构 (P/E 核)，用于决定 CPU 负载计数器的选择
+                    _isHybridCpu = DetectHybridCpu();
+
                     // 2. 创建计数器实例
                     // 注意：CategoryName 即使在中文系统通常也支持英文，为了兼容性优先用英文
                     
-                    // CPU 负载：使用 Processor Information 类别 (Win8+ 推荐)，兼容性更好
-                    // [Fix] 使用 "% Processor Utility" 而非 "% Processor Time"
-                    // 任务管理器在 Win8+ 显示的是 "Utility" (考虑睿频)，而非 "Time"
-                    _cpuLoadCounter = CreateCounter("Processor Information", "% Processor Utility", "_Total");
-
-                    if (_cpuLoadCounter == null)
-                        _cpuLoadCounter = CreateCounter("Processor Information", "% Processor Time", "_Total"); // 回退1
-
-                    if (_cpuLoadCounter == null) 
-                        _cpuLoadCounter = CreateCounter("Processor", "% Processor Time", "_Total"); // 旧系统回退
+                    // CPU 负载：根据选择的统计方式创建计数器
+                    // 自动模式：混合架构 (P/E 核) 使用 "% Processor Time"（Utility 会虚高），
+                    // 传统架构保持 "% Processor Utility"
+                    _cpuLoadCounter = CreateCpuLoadCounter();
+                    _activeCpuLoadMode = _cpuLoadMode;
 
                     // CPU 频率：优先读取 Windows 直接频率，旧系统缺失时再走百分比换算
                     _cpuActualFreqCounter = CreateCounter("Processor Information", "Actual Frequency", "_Total");
@@ -123,6 +132,9 @@ namespace LiteMonitor.src.SystemServices
                     SafeRead(_smbServerWriteCounter);
 
                     IsInitialized = true;
+
+                    // 初始化期间用户可能已修改模式，这里补一次应用
+                    ApplyCpuLoadMode(_cpuLoadMode);
                 }
                 catch
                 {
@@ -130,6 +142,51 @@ namespace LiteMonitor.src.SystemServices
                     // 这里只记录日志，IsInitialized 保持为 false，上层逻辑会自动回退到 LHM
                 }
             });
+        }
+
+        /// <summary>
+        /// 根据期望模式创建 CPU 负载计数器。
+        /// </summary>
+        private PerformanceCounter? CreateCpuLoadCounter()
+        {
+            bool useTime = _cpuLoadMode == CpuLoadModeTime ||
+                           (_cpuLoadMode == CpuLoadModeAuto && _isHybridCpu);
+            string primaryCounter = useTime ? "% Processor Time" : "% Processor Utility";
+            string secondaryCounter = useTime ? "% Processor Utility" : "% Processor Time";
+
+            return CreateCounter("Processor Information", primaryCounter, "_Total")
+                ?? CreateCounter("Processor Information", secondaryCounter, "_Total") // 回退
+                ?? CreateCounter("Processor", "% Processor Time", "_Total"); // 旧系统回退
+        }
+
+        /// <summary>
+        /// 设置页应用后调用：切换 CPU 使用率计数器，无需重启。
+        /// </summary>
+        public void ApplyCpuLoadMode(int cpuLoadMode)
+        {
+            int mode = NormalizeCpuLoadMode(cpuLoadMode);
+            _cpuLoadMode = mode;
+
+            // 初始化尚未完成时只记录模式，初始化结束后会再次调用
+            if (!IsInitialized) return;
+            if (mode == _activeCpuLoadMode && _cpuLoadCounter != null) return;
+
+            PerformanceCounter? old;
+            lock (_cpuLoadLock)
+            {
+                var counter = CreateCpuLoadCounter();
+                SafeRead(counter); // 预热，丢弃首帧 0
+                old = _cpuLoadCounter;
+                _cpuLoadCounter = counter;
+            }
+
+            _activeCpuLoadMode = mode;
+            old?.Dispose();
+        }
+
+        private static int NormalizeCpuLoadMode(int mode)
+        {
+            return (mode == CpuLoadModeTime || mode == CpuLoadModeUtility) ? mode : CpuLoadModeAuto;
         }
 
         /// <summary>
@@ -189,7 +246,11 @@ namespace LiteMonitor.src.SystemServices
 
         public float? GetCpuLoad()
         {
-            var val = SafeRead(_cpuLoadCounter);
+            float? val;
+            lock (_cpuLoadLock)
+            {
+                val = SafeRead(_cpuLoadCounter);
+            }
             // [Fix] Utility 计数器在睿频时可能超过 100%，需截断以匹配任务管理器行为
             return val > 100f ? 100f : val;
         }
@@ -354,5 +415,70 @@ namespace LiteMonitor.src.SystemServices
         [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GlobalMemoryStatusEx([In, Out] MEMORYSTATUSEX lpBuffer);
+
+        // --- Win32 API CPU Set 信息 (用于识别混合架构) ---
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetSystemCpuSetInformation(
+            IntPtr information, int bufferLength, out int returnedLength, IntPtr process, int flags);
+
+        /// <summary>
+        /// 通过 GetSystemCpuSetInformation 读取各逻辑处理器的 EfficiencyClass，
+        /// 若存在多种能效等级，则判定为混合架构 (如 Intel P/E 核)。
+        /// </summary>
+        private static bool DetectHybridCpu()
+        {
+            try
+            {
+                // 第一次调用只取所需缓冲区大小
+                GetSystemCpuSetInformation(IntPtr.Zero, 0, out int requiredLength, IntPtr.Zero, 0);
+                if (requiredLength <= 0) return false;
+
+                IntPtr buffer = Marshal.AllocHGlobal(requiredLength);
+                try
+                {
+                    if (!GetSystemCpuSetInformation(buffer, requiredLength, out _, IntPtr.Zero, 0))
+                        return false;
+
+                    // 变长数组，每项长度由 Size 字段决定
+                    byte firstClass = 0;
+                    bool hasFirst = false;
+                    int offset = 0;
+
+                    while (offset + 20 <= requiredLength)
+                    {
+                        int size = Marshal.ReadInt32(buffer, offset);
+                        if (size <= 0) break;
+
+                        int type = Marshal.ReadInt32(buffer, offset + 4);
+                        if (type == 0) // CpuSetInformation
+                        {
+                            // 偏移：Size(4)+Type(4)+Id(4)+Group(2)+Logical(1)+Core(1)+LLC(1)+Numa(1)=18
+                            byte efficiencyClass = Marshal.ReadByte(buffer, offset + 18);
+                            if (!hasFirst)
+                            {
+                                firstClass = efficiencyClass;
+                                hasFirst = true;
+                            }
+                            else if (efficiencyClass != firstClass)
+                            {
+                                return true;
+                            }
+                        }
+
+                        offset += size;
+                    }
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(buffer);
+                }
+            }
+            catch
+            {
+                // 系统不支持该 API (如 Win7) 或调用失败时，按传统架构处理
+            }
+
+            return false;
+        }
     }
 }

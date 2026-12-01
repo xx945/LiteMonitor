@@ -123,6 +123,9 @@ namespace LiteMonitor.src.SystemServices
 
         public string GetNetworkIP() => _networkManager.GetCurrentIP();
 
+        // ★★★ [新增] 应用 CPU 使用率统计方式（设置应用后即时生效，无需重启）
+        public void ApplyCpuUsageMode() => _perfCounterManager.ApplyCpuLoadMode(_cfg.CpuUsageMode);
+
         // ★★★ 新增：允许主程序手动触发驱动检查 (用于解决启动弹窗冲突) ★★★
         public Task SmartCheckDriver() => _driverInstaller.SmartCheckDriver();
 
@@ -317,7 +320,7 @@ namespace LiteMonitor.src.SystemServices
                 try
                 {
                     // ★★★ [新增] 启动计数器预热 (不阻塞主 UI) ★★★
-                    _perfCounterManager.InitializeAsync();
+                    _perfCounterManager.InitializeAsync(_cfg.CpuUsageMode);
 
                     lock (_lock)
                     {
