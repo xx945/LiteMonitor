@@ -14,6 +14,13 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Set timezone to Beijing
+        shell: pwsh
+        run: |
+          # 全局设置为北京时间，后续构建、文件时间、artifact zip 均使用该时区
+          Set-TimeZone -Id 'China Standard Time'
+          Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz'
+
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
@@ -50,15 +57,18 @@ jobs:
           [xml]$csproj = Get-Content LiteMonitor.csproj
           $appVersion = $csproj.SelectSingleNode('//PropertyGroup/Version').InnerText.Trim()
           $lhmVersion = $csproj.SelectSingleNode("//PackageReference[@Include='LibreHardwareMonitorLib']/@Version").Value.Trim()
+          # 运行器已全局设为北京时间，直接取本地时间即可
+          $buildDate = Get-Date -Format 'yyyyMMdd-HHmmss'
           if (-not $appVersion -or -not $lhmVersion) {
             throw "无法从 LiteMonitor.csproj 解析版本号 (app='$appVersion', lhm='$lhmVersion')"
           }
           "app=$appVersion" >> $env:GITHUB_OUTPUT
           "lhm=$lhmVersion" >> $env:GITHUB_OUTPUT
-          Write-Host "Artifact name: LiteMonitor-$appVersion-$lhmVersion"
+          "date=$buildDate" >> $env:GITHUB_OUTPUT
+          Write-Host "Artifact name: LiteMonitor-$appVersion-$lhmVersion-$buildDate"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LiteMonitor-${{ steps.versions.outputs.app }}-${{ steps.versions.outputs.lhm }}
+          name: LiteMonitor-${{ steps.versions.outputs.app }}-${{ steps.versions.outputs.lhm }}-${{ steps.versions.outputs.date }}
           path: ./publish-output/
