@@ -112,7 +112,10 @@ namespace LiteMonitor.src.SystemServices
             // 3. 预查找首选网络 (NET.*)
             if (!string.IsNullOrEmpty(_lastPrefNet))
             {
-                var net = _computer.Hardware.FirstOrDefault(h => h.HardwareType == HardwareType.Network && h.Name.Equals(_lastPrefNet, StringComparison.OrdinalIgnoreCase));
+                var net = _computer.Hardware.FirstOrDefault(h =>
+                    h.HardwareType == HardwareType.Network &&
+                    h.Name.Equals(_lastPrefNet, StringComparison.OrdinalIgnoreCase) &&
+                    HardwareScanner.IsRealNetworkHardware(h));
                 if (net != null)
                 {
                     foreach (var s in net.Sensors)

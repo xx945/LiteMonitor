@@ -169,8 +169,13 @@ namespace LiteMonitor.src.UI
             }
 
             bool isFirstHardware = true;
+            var realNetIds = HardwareScanner.GetRealNetworkHardwareIds();
             foreach (var hw in computer.Hardware)
             {
+                if (hw.HardwareType == HardwareType.Network &&
+                    !HardwareScanner.IsRealNetworkHardware(hw, realNetIds))
+                    continue;
+
                 AddHardwareNode(_tree.Nodes, hw, filter, !string.IsNullOrEmpty(filter), isFirstHardware && string.IsNullOrEmpty(filter));
                 isFirstHardware = false;
             }

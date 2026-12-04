@@ -239,8 +239,11 @@ namespace LiteMonitor.src.SystemServices
             // ★★★ [漏掉的部分] B. 尝试启动时缓存 (Settings 中的记录) ★★★
             if (_cachedNetHw == null && !string.IsNullOrEmpty(cfg.LastAutoNetwork))
             {
-                // 尝试直接找上次记住的网卡
-                var savedHw = computer.Hardware.FirstOrDefault(h => h.Name == cfg.LastAutoNetwork);
+                // 尝试直接找上次记住的网卡（跳过 net10 枚举出的伪网卡）
+                var savedHw = computer.Hardware.FirstOrDefault(h =>
+                    h.HardwareType == HardwareType.Network &&
+                    h.Name == cfg.LastAutoNetwork &&
+                    HardwareScanner.IsRealNetworkHardware(h));
                 if (savedHw != null)
                 {
                     // 找到了！直接设为缓存，跳过全盘扫描
@@ -255,7 +258,10 @@ namespace LiteMonitor.src.SystemServices
             double bestScore = double.MinValue;
             ISensor? bestTarget = null;
 
-            foreach (var hw in computer.Hardware.Where(h => h.HardwareType == HardwareType.Network))
+            var realNetIds = HardwareScanner.GetRealNetworkHardwareIds();
+            foreach (var hw in computer.Hardware.Where(h =>
+                         h.HardwareType == HardwareType.Network &&
+                         HardwareScanner.IsRealNetworkHardware(h, realNetIds)))
             {
                 double penalty = IsVirtualNetwork(hw.Name) ? -1e9 : 0;
                 ISensor? up = null, down = null;
