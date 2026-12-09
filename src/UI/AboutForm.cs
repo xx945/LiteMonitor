@@ -76,10 +76,10 @@ namespace LiteMonitor
                 AutoSize = true
             };
 
-            // === 官网链接 ===
+            // === LibreHardwareMonitor链接 ===
             var websiteLink = new LinkLabel
             {
-                Text = $"{strWebPrefix}: LiteMonitor.cn",
+                Text = "GitHub: LibreHardwareMonitor",
                 LinkColor = Color.SkyBlue,
                 ActiveLinkColor = Color.LightSkyBlue,
                 VisitedLinkColor = Color.DeepSkyBlue,
@@ -90,7 +90,7 @@ namespace LiteMonitor
             {
                 try
                 {
-                    Process.Start(new ProcessStartInfo("https://LiteMonitor.cn")
+                    Process.Start(new ProcessStartInfo("https://github.com/LibreHardwareMonitor/LibreHardwareMonitor")
                     { UseShellExecute = true });
                 }
                 catch { }
@@ -99,7 +99,7 @@ namespace LiteMonitor
             // === GitHub 链接 ===
             var githubLink = new LinkLabel
             {
-                Text = "GitHub: github.com/Diorser/LiteMonitor",
+                Text = "GitHub: Diorser/LiteMonitor",
                 LinkColor = Color.SkyBlue,
                 ActiveLinkColor = Color.LightSkyBlue,
                 VisitedLinkColor = Color.DeepSkyBlue,
@@ -111,6 +111,26 @@ namespace LiteMonitor
                 try
                 {
                     Process.Start(new ProcessStartInfo("https://github.com/Diorser/LiteMonitor")
+                    { UseShellExecute = true });
+                }
+                catch { }
+            };
+
+            // === GitHub 镜像链接 ===
+            var githubMirrorLink = new LinkLabel
+            {
+                Text = "GitHub: xx945/LiteMonitor",
+                LinkColor = Color.SkyBlue,
+                ActiveLinkColor = Color.LightSkyBlue,
+                VisitedLinkColor = Color.DeepSkyBlue,
+                Location = new Point(UIUtils.S(32), UIUtils.S(197)),
+                AutoSize = true
+            };
+            githubMirrorLink.LinkClicked += (_, __) =>
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo("https://github.com/xx945/LiteMonitor")
                     { UseShellExecute = true });
                 }
                 catch { }
@@ -175,7 +195,7 @@ namespace LiteMonitor
             btnClose.FlatAppearance.MouseOverBackColor = ThemeManager.ParseColor(theme.Color.BarBackground);
 
             // 别忘了把新按钮 btnBug 加入集合
-            Controls.AddRange([lblTitle, lblVer, lblDesc, websiteLink, githubLink, btnBug, btnCheckUpdate, btnClose]);
+            Controls.AddRange([lblTitle, lblVer, lblDesc, websiteLink, githubLink, githubMirrorLink, btnBug, btnCheckUpdate, btnClose]);
         }
     }
 }
