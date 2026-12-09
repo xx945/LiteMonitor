@@ -172,7 +172,11 @@ namespace LiteMonitor.src.Plugins
         public string SourceVar { get; set; } = ""; // 源变量名 (如 "temp")
 
         [JsonPropertyName("function")]
-        public string Function { get; set; } = "regex_replace"; // 转换函数 (regex_replace, map)
+        public string Function { get; set; } = "regex_replace"; // 转换函数 (regex_replace, map, math...)
+
+        // For math
+        [JsonPropertyName("expression")]
+        public string Expression { get; set; } = ""; // 算术表达式，支持 + - * / % 和括号，变量用 {{name}} 引用
 
         // For regex_replace
         [JsonPropertyName("pattern")]

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -91,9 +92,11 @@ namespace LiteMonitor.src.Plugins
             {
                 string src = !string.IsNullOrEmpty(t.SourceVar) ? t.SourceVar : t.TargetVar;
 
-                if (!context.ContainsKey(src)) continue; 
+                // math 允许在源变量不存在时直接由 expression 计算
+                if (!context.ContainsKey(src) && t.Function != "math") continue; 
 
-                string val = context[src];
+                context.TryGetValue(src, out string? v);
+                string val = v ?? "";
 
                 switch (t.Function)
                 {
@@ -111,6 +114,9 @@ namespace LiteMonitor.src.Plugins
                         break;
                     case "threshold_switch":
                         val = ApplyThresholdSwitch(val, t);
+                        break;
+                    case "math":
+                        val = ApplyMath(val, t, context);
                         break;
                 }
 
@@ -186,6 +192,146 @@ namespace LiteMonitor.src.Plugins
                 return "0"; 
             }
             return "0";
+        }
+
+        private static string ApplyMath(string val, PluginTransform t, Dictionary<string, string> context)
+        {
+            // expression 为空时退回 source 的值作为表达式
+            string expression = !string.IsNullOrWhiteSpace(t.Expression) ? t.Expression : val;
+
+            try
+            {
+                // 将 {{var}} 替换为数值，缺失或非数字按 0 处理
+                string resolved = _templateRegex.Replace(expression, m =>
+                {
+                    string key = m.Groups[1].Value.Trim();
+                    if (context.TryGetValue(key, out string? raw) &&
+                        double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double num))
+                    {
+                        return num.ToString("R", CultureInfo.InvariantCulture);
+                    }
+                    return "0";
+                });
+
+                double result = new MathExpressionParser(resolved).Parse();
+
+                if (double.IsNaN(result) || double.IsInfinity(result)) return "";
+
+                return result.ToString("0.######", CultureInfo.InvariantCulture);
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        /// <summary>
+        /// 简易算术表达式解析器：支持 + - * / %、括号和一元正负号。
+        /// </summary>
+        private sealed class MathExpressionParser
+        {
+            private readonly string _text;
+            private int _pos;
+
+            public MathExpressionParser(string text) { _text = text; }
+
+            public double Parse()
+            {
+                double value = ParseExpression();
+                SkipSpaces();
+                if (_pos != _text.Length) throw new FormatException("Unexpected character in math expression");
+                return value;
+            }
+
+            private double ParseExpression()
+            {
+                double value = ParseTerm();
+                while (true)
+                {
+                    SkipSpaces();
+                    if (_pos >= _text.Length) break;
+
+                    char op = _text[_pos];
+                    if (op != '+' && op != '-') break;
+
+                    _pos++;
+                    double rhs = ParseTerm();
+                    value = op == '+' ? value + rhs : value - rhs;
+                }
+                return value;
+            }
+
+            private double ParseTerm()
+            {
+                double value = ParseFactor();
+                while (true)
+                {
+                    SkipSpaces();
+                    if (_pos >= _text.Length) break;
+
+                    char op = _text[_pos];
+                    if (op != '*' && op != '/' && op != '%') break;
+
+                    _pos++;
+                    double rhs = ParseFactor();
+                    if ((op == '/' || op == '%') && rhs == 0) throw new DivideByZeroException();
+                    value = op == '*' ? value * rhs : (op == '/' ? value / rhs : value % rhs);
+                }
+                return value;
+            }
+
+            private double ParseFactor()
+            {
+                SkipSpaces();
+                if (_pos >= _text.Length) throw new FormatException("Unexpected end of math expression");
+
+                char ch = _text[_pos];
+                if (ch == '+') { _pos++; return ParseFactor(); }
+                if (ch == '-') { _pos++; return -ParseFactor(); }
+                if (ch == '(')
+                {
+                    _pos++;
+                    double value = ParseExpression();
+                    SkipSpaces();
+                    if (_pos >= _text.Length || _text[_pos] != ')') throw new FormatException("Missing closing parenthesis");
+                    _pos++;
+                    return value;
+                }
+
+                return ParseNumber();
+            }
+
+            private double ParseNumber()
+            {
+                SkipSpaces();
+                int start = _pos;
+
+                while (_pos < _text.Length && (char.IsDigit(_text[_pos]) || _text[_pos] == '.')) _pos++;
+
+                // 科学计数法: 1e3 / 1.5E-2
+                if (_pos < _text.Length && (_text[_pos] == 'e' || _text[_pos] == 'E'))
+                {
+                    int save = _pos;
+                    _pos++;
+                    if (_pos < _text.Length && (_text[_pos] == '+' || _text[_pos] == '-')) _pos++;
+                    int digitsStart = _pos;
+                    while (_pos < _text.Length && char.IsDigit(_text[_pos])) _pos++;
+                    if (_pos == digitsStart) _pos = save;
+                }
+
+                if (_pos == start) throw new FormatException("Number expected");
+
+                string token = _text.Substring(start, _pos - start);
+                if (!double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
+                    throw new FormatException("Invalid number: " + token);
+
+                return value;
+            }
+
+            private void SkipSpaces()
+            {
+                while (_pos < _text.Length && char.IsWhiteSpace(_text[_pos])) _pos++;
+            }
         }
 
         /// <summary>
